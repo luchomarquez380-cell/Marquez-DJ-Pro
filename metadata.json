@@ -1,0 +1,6 @@
+{
+  "name": "VDJ Mobile",
+  "description": "Landscape-first DJ companion for controlling VirtualDJ over Wi-Fi and mixing with USB OTG and Bluetooth MIDI controllers.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
