@@ -11,17 +11,59 @@ enum class JogMode(val label: String) {
 }
 
 enum class PadMode(val label: String) {
-    STEMS("STEMS"),
     HOT_CUE("HOT CUE"),
     LOOP("LOOP"),
-    SAMPLER("SAMPLER"),
     BEAT_ROLL("BEAT ROLL")
 }
 
 enum class MixerChannelMode(val label: String) {
     EQ("3-BAND EQ"),
-    STEMS("STEMS 2.0")
+    FX("FX PAD"),
+    CROSSOVER("X-OVER")
 }
+
+enum class CrossoverMode(val label: String, val vdjValue: String) {
+    FULL("FULL", "full"),
+    LOW_SWAP("LOW SWAP", "low_swap"),
+    HI_PASS("HI-PASS", "hi_pass"),
+    THREE_WAY("3-WAY", "3way")
+}
+
+enum class VideoMixMode(val label: String, val vdjName: String) {
+    BLEND("BLEND", "fade"),
+    WIPE_LR("WIPE L/R", "wipe"),
+    SPLIT("SPLIT", "split"),
+    ZOOM("ZOOM", "zoom")
+}
+
+data class SamplerPadInfo(
+    val slot: Int,
+    val name: String = "EMPTY",
+    val isLoaded: Boolean = false,
+    val isPlaying: Boolean = false,
+    val filePath: String = ""
+)
+
+enum class ExtensionCategory(val label: String) {
+    MAPPINGS("MIDI Mappings"),
+    SAMPLER("Sampler Pack"),
+    MACROS("VDJ Macros"),
+    VIDEO_FX("Video FX")
+}
+
+data class ExtensionItem(
+    val id: String,
+    val name: String,
+    val version: String,
+    val description: String,
+    val category: ExtensionCategory,
+    val sizeLabel: String,
+    val downloadUrl: String = "",
+    val isInstalled: Boolean = false,
+    val isDownloading: Boolean = false,
+    val progress: Float = 0f,
+    val localPath: String = ""
+)
 
 enum class StemType(val label: String, val shortLabel: String, val vdjName: String) {
     VOCAL("Vocal", "VOX", "Vocal"),
@@ -113,7 +155,7 @@ data class DeckState(
     val loopSizeBeats: Float = 4f,
     val loopInSet: Boolean = false,
     val loopOutSet: Boolean = false,
-    val padMode: PadMode = PadMode.STEMS,
+    val padMode: PadMode = PadMode.HOT_CUE,
     val hotCues: List<HotCuePad> = (1..8).map { HotCuePad(it) },
     val jogMode: JogMode = JogMode.SCRATCH,
     val jogAngleDegrees: Float = 0f,
@@ -127,7 +169,10 @@ data class DeckState(
     val gain: Float = 0.5f,
     val volume: Float = 0.85f,
     val stems: StemsState = StemsState(),
-    val waveformPeaks: List<Float> = emptyList()
+    val waveformPeaks: List<Float> = emptyList(),
+    val mediaUri: String? = null,
+    val isVideo: Boolean = false,
+    val isPflActive: Boolean = false
 ) {
     val effectiveBpm: Double
         get() = if (bpm > 0.0) bpm * (1.0 + pitchPercent / 100.0) else 0.0
@@ -140,10 +185,17 @@ data class DeckState(
 }
 
 data class MixerState(
-    val channelMode: MixerChannelMode = MixerChannelMode.STEMS,
+    val channelMode: MixerChannelMode = MixerChannelMode.EQ,
     val crossfader: Float = 0.5f, // 0f = full Deck A, 1f = full Deck B
     val crossfaderCurve: CrossfaderCurve = CrossfaderCurve.SMOOTH,
     val masterVolume: Float = 0.85f,
+    val samplerVolume: Float = 0.85f,
+    val crossoverMode: CrossoverMode = CrossoverMode.THREE_WAY,
+    val crossoverLowHz: Float = 250f,
+    val crossoverHighHz: Float = 3200f,
+    val videoMixMode: VideoMixMode = VideoMixMode.BLEND,
+    val videoLinkCrossfader: Boolean = true,
+    val videoCrossfader: Float = 0.5f,
     val selectedEffect: EffectType = EffectType.ECHO,
     val effectActive: Boolean = false,
     val effectWetDry: Float = 0.45f,
@@ -195,7 +247,9 @@ data class LibraryTrack(
     val durationSeconds: Int,
     val crateName: String,
     val filePath: String,
-    val lastLoadedAt: Long = 0L
+    val lastLoadedAt: Long = 0L,
+    val mediaUri: String = "",
+    val isVideo: Boolean = false
 )
 
 data class SessionLogEntry(
@@ -322,7 +376,8 @@ enum class VdjAction(val label: String, val isContinuous: Boolean = false) {
     FX_WET_DRY("FX Wet / Dry", true),
     BROWSER_SCROLL_UP("Browser Scroll Up"),
     BROWSER_SCROLL_DOWN("Browser Scroll Down"),
-    LOAD_TRACK("Load Selected Track")
+    LOAD_TRACK("Load Selected Track"),
+    PFL_CUE("Headphone Cue (PFL)")
 }
 
 data class MidiMappingEntry(
@@ -365,5 +420,6 @@ data class AppSettings(
     val lastHostPort: Int = 80,
     val bearerToken: String = "",
     val activeMappingId: String = "pioneer_ddj_400",
-    val pitchRangePercent: Float = 8f
+    val pitchRangePercent: Float = 8f,
+    val installedExtensions: Set<String> = emptySet()
 )

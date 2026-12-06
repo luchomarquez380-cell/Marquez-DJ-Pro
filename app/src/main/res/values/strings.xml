@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">VDJ Mobile</string>
+    <string name="app_name">Marquez DJ Pro</string>
     <string name="connection_disconnected">Disconnected</string>
     <string name="connection_discovering">Scanning LAN…</string>
     <string name="connection_connecting">Connecting…</string>

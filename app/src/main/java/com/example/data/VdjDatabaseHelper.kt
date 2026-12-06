@@ -19,7 +19,7 @@ class VdjDatabaseHelper(context: Context) : SQLiteOpenHelper(
 ) {
     companion object {
         private const val DATABASE_NAME = "vdj_mobile.db"
-        private const val DATABASE_VERSION = 1
+        private const val DATABASE_VERSION = 2
 
         private const val TABLE_MAPPINGS = "controller_mappings"
         private const val TABLE_TRACKS = "library_tracks"
@@ -54,7 +54,9 @@ class VdjDatabaseHelper(context: Context) : SQLiteOpenHelper(
                 duration_sec INTEGER NOT NULL,
                 crate_name TEXT NOT NULL,
                 file_path TEXT NOT NULL,
-                last_loaded_at INTEGER NOT NULL DEFAULT 0
+                last_loaded_at INTEGER NOT NULL DEFAULT 0,
+                media_uri TEXT NOT NULL DEFAULT '',
+                is_video INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
@@ -90,11 +92,16 @@ class VdjDatabaseHelper(context: Context) : SQLiteOpenHelper(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        db.execSQL("DROP TABLE IF EXISTS $TABLE_MAPPINGS")
-        db.execSQL("DROP TABLE IF EXISTS $TABLE_TRACKS")
-        db.execSQL("DROP TABLE IF EXISTS $TABLE_SESSION_LOGS")
-        db.execSQL("DROP TABLE IF EXISTS $TABLE_RECORDINGS")
-        onCreate(db)
+        if (oldVersion < 2) {
+            runCatching { db.execSQL("ALTER TABLE $TABLE_TRACKS ADD COLUMN media_uri TEXT NOT NULL DEFAULT ''") }
+            runCatching { db.execSQL("ALTER TABLE $TABLE_TRACKS ADD COLUMN is_video INTEGER NOT NULL DEFAULT 0") }
+        } else {
+            db.execSQL("DROP TABLE IF EXISTS $TABLE_MAPPINGS")
+            db.execSQL("DROP TABLE IF EXISTS $TABLE_TRACKS")
+            db.execSQL("DROP TABLE IF EXISTS $TABLE_SESSION_LOGS")
+            db.execSQL("DROP TABLE IF EXISTS $TABLE_RECORDINGS")
+            onCreate(db)
+        }
     }
 
     private fun seedBuiltInMappings(db: SQLiteDatabase) {
@@ -159,6 +166,8 @@ class VdjDatabaseHelper(context: Context) : SQLiteOpenHelper(
             val idxCrate = cursor.getColumnIndexOrThrow("crate_name")
             val idxPath = cursor.getColumnIndexOrThrow("file_path")
             val idxLoaded = cursor.getColumnIndexOrThrow("last_loaded_at")
+            val idxMediaUri = cursor.getColumnIndex("media_uri")
+            val idxIsVideo = cursor.getColumnIndex("is_video")
             while (cursor.moveToNext()) {
                 list.add(
                     LibraryTrack(
@@ -171,7 +180,9 @@ class VdjDatabaseHelper(context: Context) : SQLiteOpenHelper(
                         durationSeconds = cursor.getInt(idxDur),
                         crateName = cursor.getString(idxCrate),
                         filePath = cursor.getString(idxPath),
-                        lastLoadedAt = cursor.getLong(idxLoaded)
+                        lastLoadedAt = cursor.getLong(idxLoaded),
+                        mediaUri = if (idxMediaUri >= 0) cursor.getString(idxMediaUri).orEmpty() else "",
+                        isVideo = idxIsVideo >= 0 && cursor.getInt(idxIsVideo) == 1
                     )
                 )
             }
@@ -196,6 +207,8 @@ class VdjDatabaseHelper(context: Context) : SQLiteOpenHelper(
                     put("crate_name", track.crateName)
                     put("file_path", track.filePath)
                     put("last_loaded_at", track.lastLoadedAt)
+                    put("media_uri", track.mediaUri)
+                    put("is_video", if (track.isVideo) 1 else 0)
                 }
                 db.insertWithOnConflict(TABLE_TRACKS, null, values, SQLiteDatabase.CONFLICT_REPLACE)
             }

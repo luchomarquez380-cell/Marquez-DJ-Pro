@@ -19,6 +19,11 @@ object VdjScriptBuilder {
 
     fun cue(deckId: DeckId): String = "${deckPrefix(deckId)} cue"
 
+    fun seekPosition(deckId: DeckId, fraction: Float): String {
+        val pct = (fraction.coerceIn(0f, 1f) * 100f)
+        return String.format(Locale.US, "%s goto %.1f%%", deckPrefix(deckId), pct)
+    }
+
     fun sync(deckId: DeckId): String = "${deckPrefix(deckId)} sync"
 
     fun keyLock(deckId: DeckId, enabled: Boolean): String =
@@ -184,6 +189,21 @@ object VdjScriptBuilder {
         val sign = if (delta >= 0) "+" else ""
         return "browser_scroll $sign$delta"
     }
+
+    fun samplerVolume(value: Float): String =
+        "sampler_volume ${(value.coerceIn(0f, 1f) * 100).toInt()}%"
+
+    fun pfl(deckId: DeckId, enabled: Boolean): String =
+        "${deckPrefix(deckId)} pfl ${if (enabled) "on" else "off"}"
+
+    fun crossover(mode: com.example.model.CrossoverMode, lowHz: Float, highHz: Float): String =
+        "eq_mode '${mode.vdjValue}' & param_equal ${lowHz.toInt()} ${highHz.toInt()}"
+
+    fun videoCrossfader(value: Float): String =
+        "video_crossfader ${(value.coerceIn(0f, 1f) * 100).toInt()}%"
+
+    fun videoTransition(mode: com.example.model.VideoMixMode): String =
+        "video_transition '${mode.vdjName}'"
 
     fun recordControl(start: Boolean): String =
         if (start) "record start" else "record stop"

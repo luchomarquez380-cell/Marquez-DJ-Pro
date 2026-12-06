@@ -118,29 +118,33 @@ class ControllerManager(
                 addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
                 addAction(ACTION_USB_PERMISSION)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.registerReceiver(usbReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                @Suppress("UnspecifiedRegisterReceiverFlag")
-                context.registerReceiver(usbReceiver, filter)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    context.registerReceiver(usbReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                } else {
+                    @Suppress("UnspecifiedRegisterReceiverFlag")
+                    context.registerReceiver(usbReceiver, filter)
+                }
+                receiverRegistered = true
             }
-            receiverRegistered = true
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            api23Helper = Api23MidiHelper(
-                context = context,
-                onDevicesChanged = { devices ->
-                    _api23MidiDevices.value = devices
-                    mergeControllerLists()
-                },
-                onMidiMessages = { messages ->
-                    messages.forEach { mappingEngine.processMidiMessage(it) }
-                }
-            ).also { it.start() }
+            runCatching {
+                api23Helper = Api23MidiHelper(
+                    context = context,
+                    onDevicesChanged = { devices ->
+                        _api23MidiDevices.value = devices
+                        mergeControllerLists()
+                    },
+                    onMidiMessages = { messages ->
+                        messages.forEach { mappingEngine.processMidiMessage(it) }
+                    }
+                ).also { it.start() }
+            }
         }
 
-        refreshUsbDevices()
+        runCatching { refreshUsbDevices() }
     }
 
     fun refreshUsbDevices() {
@@ -186,8 +190,11 @@ class ControllerManager(
         } else {
             PendingIntent.FLAG_UPDATE_CURRENT
         }
-        val pi = PendingIntent.getBroadcast(context, device.deviceId, Intent(ACTION_USB_PERMISSION), flags)
-        mgr.requestPermission(device, pi)
+        val explicitIntent = Intent(ACTION_USB_PERMISSION).setPackage(context.packageName)
+        runCatching {
+            val pi = PendingIntent.getBroadcast(context, device.deviceId, explicitIntent, flags)
+            mgr.requestPermission(device, pi)
+        }
     }
 
     private fun openUsbMidiDevice(device: UsbDevice) {

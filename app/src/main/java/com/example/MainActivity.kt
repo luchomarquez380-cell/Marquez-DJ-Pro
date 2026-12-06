@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -11,6 +12,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.RecordingInfo
 import com.example.model.RecordingTarget
@@ -24,15 +27,17 @@ class MainActivity : ComponentActivity() {
     private val viewModel: VdjViewModel by viewModels()
     private var pendingWavExportFile: File? = null
 
-    private val importMappingLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
+    private val mountFolderTreeLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
             runCatching {
-                contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-            }.getOrNull()?.let { json ->
-                viewModel.importMappingJson(json)
+                contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
             }
+            viewModel.onMountFolderTree(treeUri)
         }
     }
 
@@ -47,18 +52,6 @@ class MainActivity : ComponentActivity() {
                 viewModel.showToast("Exported controller mapping JSON.")
             }.onFailure {
                 viewModel.showToast("Failed to export mapping JSON.")
-            }
-        }
-    }
-
-    private val importPlaylistLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            runCatching {
-                contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-            }.getOrNull()?.let { text ->
-                viewModel.importPlaylistText(text, crateName = "Imported Crate")
             }
         }
     }
@@ -105,6 +98,24 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
+        if (savedInstanceState != null) {
+            viewModel.dismissStartupIntro()
+        }
+
+        lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onPause(owner: LifecycleOwner) {
+                viewModel.onAppBackgrounded()
+            }
+
+            override fun onStop(owner: LifecycleOwner) {
+                viewModel.onAppBackgrounded()
+            }
+
+            override fun onResume(owner: LifecycleOwner) {
+                viewModel.onAppResumed()
+            }
+        })
+
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
 
@@ -122,29 +133,45 @@ class MainActivity : ComponentActivity() {
             ) {
                 MainScreen(
                     viewModel = viewModel,
-                    onRequestImportMappingJson = {
-                        importMappingLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                    },
                     onRequestExportMappingJson = {
-                        val name = (viewModel.activeProfile.value?.id ?: "vdj_mapping") + ".json"
-                        exportMappingLauncher.launch(name)
+                        val name = (viewModel.activeProfile.value?.id ?: "marquez_mapping") + ".json"
+                        runCatching {
+                            exportMappingLauncher.launch(name)
+                        }.onFailure {
+                            viewModel.showToast("No file saver available to export JSON.")
+                        }
                     },
-                    onRequestImportPlaylist = {
-                        importPlaylistLauncher.launch(arrayOf("audio/x-mpegurl", "application/json", "text/plain", "*/*"))
+                    onRequestMountFolder = {
+                        runCatching {
+                            mountFolderTreeLauncher.launch(null)
+                        }.onFailure {
+                            viewModel.showToast("Folder mounting is unavailable on this device.")
+                        }
                     },
                     onRequestExportRecording = { info: RecordingInfo ->
                         pendingWavExportFile = File(info.filePath)
-                        exportWavLauncher.launch(info.fileName)
+                        runCatching {
+                            exportWavLauncher.launch(info.fileName)
+                        }.onFailure {
+                            pendingWavExportFile = null
+                            viewModel.showToast("No file saver available to export WAV.")
+                        }
                     },
                     onRequestStartPhoneRecording = {
                         if (viewModel.recordingTarget.value == RecordingTarget.PHONE && !viewModel.hasRecordPermission()) {
-                            recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            runCatching {
+                                recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
                         } else {
                             viewModel.startRecording()
                         }
                     },
                     onRequestBleScanWithPermissions = {
                         requestBleMidiScan()
+                    },
+                    onExitApp = {
+                        viewModel.autoSaveSession(synchronous = true)
+                        finishAffinity()
                     }
                 )
             }
@@ -165,7 +192,9 @@ class MainActivity : ComponentActivity() {
         if (requiredPermissions.isEmpty()) {
             viewModel.startBleMidiScan()
         } else {
-            blePermissionsLauncher.launch(requiredPermissions)
+            runCatching {
+                blePermissionsLauncher.launch(requiredPermissions)
+            }
         }
     }
 }

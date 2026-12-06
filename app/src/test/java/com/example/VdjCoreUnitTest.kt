@@ -4,6 +4,11 @@ import com.example.controller.MidiMappingEngine
 import com.example.controller.ParsedMidiMessage
 import com.example.controller.UsbMidiPacketParser
 import com.example.data.BuiltInMappings
+import com.example.library.DjMediaAutoScanner
+import com.example.library.PickerFileType
+import com.example.media.DeckVideoPlayerManager
+import com.example.model.CrossfaderCurve
+import com.example.model.CrossoverMode
 import com.example.model.DeckId
 import com.example.model.DeckState
 import com.example.model.DeckTarget
@@ -13,6 +18,7 @@ import com.example.model.StemFxTarget
 import com.example.model.StemType
 import com.example.model.StemsState
 import com.example.model.VdjAction
+import com.example.model.VideoMixMode
 import com.example.network.VdjConnectionManager
 import com.example.network.VdjScriptBuilder
 import com.example.util.CamelotKeyHelper
@@ -38,7 +44,29 @@ class VdjCoreUnitTest {
         assertEquals("deck 2 clone_deck 1", VdjScriptBuilder.cloneDeck(DeckId.B, DeckId.A))
         assertEquals("deck 1 slip_mode on", VdjScriptBuilder.slipMode(DeckId.A, true))
         assertEquals("deck 1 key_move +2", VdjScriptBuilder.keyShift(DeckId.A, 2))
+        assertEquals("deck 1 goto 50.0%", VdjScriptBuilder.seekPosition(DeckId.A, 0.5f))
+        assertEquals("deck 1 pfl on", VdjScriptBuilder.pfl(DeckId.A, true))
+        assertEquals("deck 2 pfl off", VdjScriptBuilder.pfl(DeckId.B, false))
+        assertEquals("eq_mode '3way' & param_equal 250 3200", VdjScriptBuilder.crossover(CrossoverMode.THREE_WAY, 250f, 3200f))
+        assertEquals("video_crossfader 75%", VdjScriptBuilder.videoCrossfader(0.75f))
+        assertEquals("video_transition 'wipe'", VdjScriptBuilder.videoTransition(VideoMixMode.WIPE_LR))
+        assertEquals("sampler_volume 80%", VdjScriptBuilder.samplerVolume(0.8f))
         assertEquals(185.0, VdjConnectionManager.parseVdjTimeToSeconds("03:05"), 0.01)
+    }
+
+    @Test
+    fun `crossfader audio gain curves compute smooth sharp and cut levels`() {
+        assertEquals(1f, DeckVideoPlayerManager.computeCrossfaderGain(DeckId.A, 0f, CrossfaderCurve.SMOOTH), 0.001f)
+        assertEquals(0f, DeckVideoPlayerManager.computeCrossfaderGain(DeckId.B, 0f, CrossfaderCurve.SMOOTH), 0.001f)
+        assertEquals(0.707f, DeckVideoPlayerManager.computeCrossfaderGain(DeckId.A, 0.5f, CrossfaderCurve.SMOOTH), 0.01f)
+        assertEquals(0.707f, DeckVideoPlayerManager.computeCrossfaderGain(DeckId.B, 0.5f, CrossfaderCurve.SMOOTH), 0.01f)
+
+        assertEquals(0.5f, DeckVideoPlayerManager.computeCrossfaderGain(DeckId.A, 0.5f, CrossfaderCurve.SHARP), 0.001f)
+        assertEquals(0.5f, DeckVideoPlayerManager.computeCrossfaderGain(DeckId.B, 0.5f, CrossfaderCurve.SHARP), 0.001f)
+
+        assertEquals(1f, DeckVideoPlayerManager.computeCrossfaderGain(DeckId.A, 0.5f, CrossfaderCurve.CUT), 0.001f)
+        assertEquals(0f, DeckVideoPlayerManager.computeCrossfaderGain(DeckId.A, 0.96f, CrossfaderCurve.CUT), 0.001f)
+        assertEquals(0f, DeckVideoPlayerManager.computeCrossfaderGain(DeckId.B, 0.04f, CrossfaderCurve.CUT), 0.001f)
     }
 
     @Test
@@ -120,5 +148,88 @@ class VdjCoreUnitTest {
         engine.processMidiMessage(ParsedMidiMessage(MidiMessageType.NOTE_ON, 3, 42, 127))
         assertEquals(VdjAction.STEM_ACAPELLA, dispatchedAction)
         assertEquals(DeckTarget.DECK_B, dispatchedDeck)
+    }
+
+    @Test
+    fun `mixer and deck defaults remain valid across resets`() {
+        val mixer = com.example.model.MixerState()
+        val deckA = DeckState(DeckId.A)
+        val samplerPad = com.example.model.SamplerPadInfo(slot = 1)
+        assertEquals(0.5f, mixer.crossfader, 0.001f)
+        assertEquals(0.85f, mixer.masterVolume, 0.001f)
+        assertEquals(EffectType.ECHO, mixer.selectedEffect)
+        assertEquals(com.example.model.MixerChannelMode.EQ, mixer.channelMode)
+        assertEquals(3, com.example.model.MixerChannelMode.entries.size)
+        assertEquals(com.example.model.PadMode.HOT_CUE, deckA.padMode)
+        assertEquals(3, com.example.model.PadMode.entries.size)
+        assertFalse(samplerPad.isLoaded)
+        assertEquals("EMPTY", samplerPad.name)
+        assertEquals("record start", VdjScriptBuilder.recordControl(true))
+        assertEquals("record stop", VdjScriptBuilder.recordControl(false))
+    }
+
+    @Test
+    fun `serato binary crate parser decodes ptrk utf16be entries`() {
+        fun buildPtrkChunk(path: String): ByteArray {
+            val pathBytes = path.toByteArray(java.nio.charset.StandardCharsets.UTF_16BE)
+            val len = pathBytes.size
+            return byteArrayOf(
+                'p'.code.toByte(), 't'.code.toByte(), 'r'.code.toByte(), 'k'.code.toByte(),
+                ((len ushr 24) and 0xFF).toByte(),
+                ((len ushr 16) and 0xFF).toByte(),
+                ((len ushr 8) and 0xFF).toByte(),
+                (len and 0xFF).toByte()
+            ) + pathBytes
+        }
+
+        val crateBytes = buildPtrkChunk("/Music/DJ Marquez - Sunset Drop 126bpm 8A.mp3") +
+            buildPtrkChunk("/Movies/Club Visuals - Neon 128bpm.mp4")
+
+        val parsed = DjMediaAutoScanner.parseSeratoCrateBytes(crateBytes, "Peak Hour")
+        assertEquals(2, parsed.size)
+        assertEquals("Sunset Drop 126bpm 8A", parsed[0].title)
+        assertEquals("DJ Marquez", parsed[0].artist)
+        assertEquals(126.0, parsed[0].bpm, 0.01)
+        assertEquals("8A", parsed[0].musicalKey)
+        assertFalse(parsed[0].isVideo)
+        assertEquals("Peak Hour", parsed[0].crateName)
+
+        assertTrue(parsed[1].isVideo)
+        assertEquals(128.0, parsed[1].bpm, 0.01)
+    }
+
+    @Test
+    fun `virtualdj xml parser decodes database songs and metadata`() {
+        val xml = """
+            <VirtualDJ_Database Version="8.5">
+              <Song FilePath="C:\Music\Calvin - Night Bass.mp3" Title="Night Bass" Author="Calvin" Bpm="124.5" Key="9A" SongLength="215.4" />
+              <Song FilePath="/Videos/Live Intro.mp4" />
+            </VirtualDJ_Database>
+        """.trimIndent()
+
+        val parsed = DjMediaAutoScanner.parseVdjXml(xml, "VDJ Crate")
+        assertEquals(2, parsed.size)
+        assertEquals("Night Bass", parsed[0].title)
+        assertEquals("Calvin", parsed[0].artist)
+        assertEquals(124.5, parsed[0].bpm, 0.01)
+        assertEquals("9A", parsed[0].musicalKey)
+        assertEquals(215, parsed[0].durationSeconds)
+        assertFalse(parsed[0].isVideo)
+
+        assertEquals("Live Intro", parsed[1].title)
+        assertTrue(parsed[1].isVideo)
+    }
+
+    @Test
+    fun `media file classifier and filename heuristics identify dj formats`() {
+        assertEquals(PickerFileType.AUDIO, DjMediaAutoScanner.classifyMediaFile("warmup_122bpm.flac"))
+        assertEquals(PickerFileType.VIDEO, DjMediaAutoScanner.classifyMediaFile("stage_visual.mp4"))
+        assertEquals(PickerFileType.PLAYLIST_CRATE, DjMediaAutoScanner.classifyMediaFile("Subcrate.crate"))
+        assertEquals(PickerFileType.PLAYLIST_CRATE, DjMediaAutoScanner.classifyMediaFile("database.xml"))
+        assertEquals(PickerFileType.PLAYLIST_CRATE, DjMediaAutoScanner.classifyMediaFile("setlist.vdjfolder"))
+        assertEquals(PickerFileType.PLAYLIST_CRATE, DjMediaAutoScanner.classifyMediaFile("party.m3u8"))
+        assertEquals(PickerFileType.MIDI_JSON, DjMediaAutoScanner.classifyMediaFile("ddj_flx4.json"))
+        assertEquals(128.0, DjMediaAutoScanner.extractBpmFromName("Artist - Club Hit 128bpm 11B.mp3"), 0.01)
+        assertEquals("11B", DjMediaAutoScanner.extractKeyFromName("Artist - Club Hit 128bpm 11B.mp3"))
     }
 }

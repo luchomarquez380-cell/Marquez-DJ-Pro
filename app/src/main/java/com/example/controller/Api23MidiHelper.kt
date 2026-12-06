@@ -46,11 +46,13 @@ class Api23MidiHelper(
 
     fun start() {
         val mgr = midiManager ?: return
-        @Suppress("DEPRECATION")
-        mgr.registerDeviceCallback(deviceCallback, mainHandler)
-        @Suppress("DEPRECATION")
-        mgr.devices.forEach { info ->
-            connectMidiDevice(info)
+        runCatching {
+            @Suppress("DEPRECATION")
+            mgr.registerDeviceCallback(deviceCallback, mainHandler)
+            @Suppress("DEPRECATION")
+            mgr.devices.forEach { info ->
+                connectMidiDevice(info)
+            }
         }
     }
 
@@ -71,36 +73,42 @@ class Api23MidiHelper(
             }, mainHandler)
         } catch (se: SecurityException) {
             onStatus("Bluetooth permission required to connect MIDI controller.")
+        } catch (e: Exception) {
+            onStatus("Could not connect Bluetooth MIDI: ${e.localizedMessage ?: "Device error"}")
         }
     }
 
     private fun connectMidiDevice(info: MidiDeviceInfo) {
         if (info.outputPortCount == 0) return // No MIDI Out from controller -> nothing to read
         val mgr = midiManager ?: return
-        mgr.openDevice(info, { openedDevice ->
-            if (openedDevice != null) {
-                attachOpenedDevice(
-                    info = info,
-                    device = openedDevice,
-                    isBluetooth = info.type == MidiDeviceInfo.TYPE_BLUETOOTH
-                )
-            }
-        }, mainHandler)
+        runCatching {
+            mgr.openDevice(info, { openedDevice ->
+                if (openedDevice != null) {
+                    attachOpenedDevice(
+                        info = info,
+                        device = openedDevice,
+                        isBluetooth = info.type == MidiDeviceInfo.TYPE_BLUETOOTH
+                    )
+                }
+            }, mainHandler)
+        }
     }
 
     private fun attachOpenedDevice(info: MidiDeviceInfo, device: MidiDevice, isBluetooth: Boolean) {
         openDevices[info.id] = device
-        val outPort = device.openOutputPort(0)
+        val outPort = runCatching { device.openOutputPort(0) }.getOrNull()
         if (outPort != null) {
             openOutputPorts[info.id] = outPort
-            outPort.connect(object : MidiReceiver() {
-                override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
-                    val parsed = UsbMidiPacketParser.parseMidiStream(msg, offset, count)
-                    if (parsed.isNotEmpty()) {
-                        onMidiMessages(parsed)
+            runCatching {
+                outPort.connect(object : MidiReceiver() {
+                    override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
+                        val parsed = UsbMidiPacketParser.parseMidiStream(msg, offset, count)
+                        if (parsed.isNotEmpty()) {
+                            onMidiMessages(parsed)
+                        }
                     }
-                }
-            })
+                })
+            }
         }
 
         val props = info.properties

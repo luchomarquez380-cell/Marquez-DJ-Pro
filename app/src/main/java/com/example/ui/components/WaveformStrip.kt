@@ -3,6 +3,8 @@ package com.example.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,6 +15,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -31,6 +35,7 @@ fun WaveformStrip(
     totalSeconds: Double,
     stems: StemsState,
     accentColor: Color,
+    onSeek: (Float) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalVdjPalette.current
@@ -39,26 +44,38 @@ fun WaveformStrip(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(26.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .height(20.dp)
+            .clip(RoundedCornerShape(5.dp))
             .background(palette.background)
-            .border(1.dp, palette.border, RoundedCornerShape(6.dp))
+            .border(1.dp, palette.border, RoundedCornerShape(5.dp))
+            .testTag("deck_${deckId.label.lowercase()}_overview_waveform")
             .semantics {
-                contentDescription = "Deck ${deckId.label} overview waveform display"
+                contentDescription = "Deck ${deckId.label} overview waveform display. Tap or drag to seek."
+            }
+            .pointerInput(deckId) {
+                detectTapGestures { offset ->
+                    onSeek((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
+                }
+            }
+            .pointerInput(deckId) {
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    onSeek((change.position.x / size.width.toFloat()).coerceIn(0f, 1f))
+                }
             }
     ) {
         val w = size.width
         val h = size.height
         val count = bars.size
         val step = w / count
-        val barWidth = (step * 0.68f).coerceAtLeast(2f)
+        val barWidth = (step * 0.66f).coerceAtLeast(1.8f)
         val playheadX = (w * progressFraction.coerceIn(0f, 1f))
 
         if (loopActive) {
             val loopStart = (playheadX - w * 0.06f).coerceAtLeast(0f)
             val loopWidth = (w * 0.12f).coerceAtMost(w - loopStart)
             drawRect(
-                color = palette.playGreen.copy(alpha = 0.22f),
+                color = palette.playGreen.copy(alpha = 0.24f),
                 topLeft = Offset(loopStart, 0f),
                 size = Size(loopWidth, h)
             )
@@ -86,7 +103,7 @@ fun WaveformStrip(
                 color = color,
                 topLeft = Offset(x, y),
                 size = Size(barWidth, barH),
-                cornerRadius = CornerRadius(2f, 2f)
+                cornerRadius = CornerRadius(1.5f, 1.5f)
             )
         }
 
@@ -98,7 +115,7 @@ fun WaveformStrip(
                     color = palette.cueRed,
                     start = Offset(cx, 0f),
                     end = Offset(cx, h),
-                    strokeWidth = 2.dp.toPx()
+                    strokeWidth = 1.8.dp.toPx()
                 )
             }
         }

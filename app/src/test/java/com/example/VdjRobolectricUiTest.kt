@@ -61,7 +61,12 @@ class VdjRobolectricUiTest {
     }
 
     @Test
-    fun `ui displays top status bar and opens connection and settings overlays`() {
+    fun `ui displays top status bar and opens connection sampler video and settings overlays`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertEquals("Marquez DJ Pro", context.getString(R.string.app_name))
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("startup_intro_skip_btn").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("top_connection_btn").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
@@ -69,10 +74,67 @@ class VdjRobolectricUiTest {
         composeRule.onNodeWithTag("conn_close_btn").performClick()
 
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("top_sampler_btn").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("user_sampler_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("sampler_close_btn").performClick()
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("top_video_btn").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("video_mix_studio_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_studio_close_btn").performClick()
+
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("top_settings_btn").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_left_handed_switch").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("settings_close_btn").performClick()
         composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `session state repository saves and restores booth state for home return`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = com.example.data.SessionStateRepository(context)
+        val session = com.example.data.SavedBoothSession(
+            deckA = com.example.model.DeckState(
+                deckId = com.example.model.DeckId.A,
+                title = "Club Anthem",
+                artist = "DJ Marquez",
+                bpm = 128.0,
+                musicalKey = "8A",
+                pitchPercent = 2.5f,
+                elapsedSeconds = 42.5,
+                totalSeconds = 210.0,
+                isVideo = true,
+                mediaUri = "content://media/video/12"
+            ),
+            deckB = com.example.model.DeckState(
+                deckId = com.example.model.DeckId.B,
+                title = "Midnight Groove",
+                artist = "Guest",
+                bpm = 126.0,
+                musicalKey = "8B"
+            ),
+            mixer = com.example.model.MixerState(
+                crossfader = 0.25f,
+                masterVolume = 0.9f,
+                effectActive = true,
+                selectedEffect = com.example.model.EffectType.REVERB
+            ),
+            setTimerSeconds = 360L,
+            isSetTimerRunning = true,
+            savedAtMillis = 1700000000000L
+        )
+        repo.save(session, synchronous = true)
+        val restored = repo.load()
+        assertEquals("Club Anthem", restored?.deckA?.title)
+        assertEquals(42.5, restored?.deckA?.elapsedSeconds ?: 0.0, 0.01)
+        assertEquals("content://media/video/12", restored?.deckA?.mediaUri)
+        assertTrue(restored?.deckA?.isVideo == true)
+        assertEquals(0.25f, restored?.mixer?.crossfader ?: 0f, 0.001f)
+        assertEquals(com.example.model.EffectType.REVERB, restored?.mixer?.selectedEffect)
+        assertEquals(360L, restored?.setTimerSeconds)
     }
 }

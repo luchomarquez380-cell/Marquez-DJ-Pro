@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "VDJ Mobile"
+rootProject.name = "Marquez DJ Pro"
 
 include(":app")

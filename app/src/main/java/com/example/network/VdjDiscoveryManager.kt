@@ -23,6 +23,8 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Discovers VirtualDJ hosts on the local Wi-Fi network via:
@@ -56,7 +58,7 @@ class VdjDiscoveryManager(
     }
 
     fun discoverHosts(bearerToken: String = ""): Flow<List<DiscoveredHost>> = callbackFlow {
-        val found = linkedMapOf<String, DiscoveredHost>()
+        val found = ConcurrentHashMap<String, DiscoveredHost>()
         val nsdManager = context.getSystemService(Context.NSD_SERVICE) as? NsdManager
         val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         val multicastLock = runCatching {
@@ -66,7 +68,7 @@ class VdjDiscoveryManager(
             }
         }.getOrNull()
 
-        val listeners = mutableListOf<NsdManager.DiscoveryListener>()
+        val listeners = CopyOnWriteArrayList<NsdManager.DiscoveryListener>()
 
         fun emitCurrent() {
             trySend(found.values.toList())
@@ -83,22 +85,24 @@ class VdjDiscoveryManager(
                         lowerName.contains("vdj")
                     if (!isVdj) return
 
-                    @Suppress("DEPRECATION")
-                    nsdManager.resolveService(service, object : NsdManager.ResolveListener {
-                        override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
-                        override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
-                            val hostAddr = serviceInfo.host?.hostAddress ?: return
-                            val resolvedPort = if (serviceType == SERVICE_VDJ_REMOTE) 80 else serviceInfo.port
-                            val key = "$hostAddr:$resolvedPort"
-                            found[key] = DiscoveredHost(
-                                name = serviceInfo.serviceName.ifBlank { "VirtualDJ Host" },
-                                ip = hostAddr,
-                                port = resolvedPort,
-                                source = sourceLabel
-                            )
-                            emitCurrent()
-                        }
-                    })
+                    runCatching {
+                        @Suppress("DEPRECATION")
+                        nsdManager.resolveService(service, object : NsdManager.ResolveListener {
+                            override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
+                            override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
+                                val hostAddr = serviceInfo.host?.hostAddress ?: return
+                                val resolvedPort = if (serviceType == SERVICE_VDJ_REMOTE) 80 else serviceInfo.port
+                                val key = "$hostAddr:$resolvedPort"
+                                found[key] = DiscoveredHost(
+                                    name = serviceInfo.serviceName.ifBlank { "VirtualDJ Host" },
+                                    ip = hostAddr,
+                                    port = resolvedPort,
+                                    source = sourceLabel
+                                )
+                                emitCurrent()
+                            }
+                        })
+                    }
                 }
 
                 override fun onServiceLost(service: NsdServiceInfo) {}

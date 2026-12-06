@@ -19,7 +19,8 @@ class SettingsRepository(context: Context) {
             lastHostPort = prefs.getInt(KEY_HOST_PORT, 80),
             bearerToken = prefs.getString(KEY_BEARER_TOKEN, "").orEmpty(),
             activeMappingId = prefs.getString(KEY_ACTIVE_MAPPING, "pioneer_ddj_400") ?: "pioneer_ddj_400",
-            pitchRangePercent = prefs.getFloat(KEY_PITCH_RANGE, 8f)
+            pitchRangePercent = prefs.getFloat(KEY_PITCH_RANGE, 8f),
+            installedExtensions = prefs.getStringSet(KEY_INSTALLED_EXTENSIONS, emptySet())?.toSet() ?: emptySet()
         )
     }
 
@@ -35,6 +36,7 @@ class SettingsRepository(context: Context) {
             .putString(KEY_BEARER_TOKEN, settings.bearerToken)
             .putString(KEY_ACTIVE_MAPPING, settings.activeMappingId)
             .putFloat(KEY_PITCH_RANGE, settings.pitchRangePercent)
+            .putStringSet(KEY_INSTALLED_EXTENSIONS, settings.installedExtensions)
             .apply()
     }
 
@@ -49,5 +51,6 @@ class SettingsRepository(context: Context) {
         private const val KEY_BEARER_TOKEN = "bearer_token"
         private const val KEY_ACTIVE_MAPPING = "active_mapping_id"
         private const val KEY_PITCH_RANGE = "pitch_range_percent"
+        private const val KEY_INSTALLED_EXTENSIONS = "installed_extensions"
     }
 }
